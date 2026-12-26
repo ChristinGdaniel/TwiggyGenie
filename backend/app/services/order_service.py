@@ -1,4 +1,4 @@
-ï»¿"""Order preview, confirmation-gated placement, tracking, and cancellation."""
+"""Order preview, confirmation-gated placement, tracking, and cancellation."""
 
 import secrets
 from datetime import timedelta
