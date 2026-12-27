@@ -1,9 +1,8 @@
-import React, { useRef, useState, useEffect } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { clearChatHistory, streamChat } from "../services/api";
 
 const SUGGESTIONS = [
   {
-    icon: "🥗",
     title: "Healthy vegetarian",
     prompt: "Find healthy vegetarian food for me.",
     description: "Fresh and nutritious meals",
@@ -11,15 +10,13 @@ const SUGGESTIONS = [
       "https://images.unsplash.com/photo-1512621776951-a57141f2eefd?w=600&auto=format&fit=crop",
   },
   {
-    icon: "🍔",
     title: "Budget friendly",
-    prompt: "Find delicious food under ₹300.",
+    prompt: "Find delicious food under Rs. 300.",
     description: "Great food, less spending",
     image:
       "https://images.unsplash.com/photo-1568901346375-23c9450c58cd?w=600&auto=format&fit=crop",
   },
   {
-    icon: "🍕",
     title: "Something delicious",
     prompt: "Suggest popular dishes available near me.",
     description: "Discover new flavours",
@@ -27,7 +24,6 @@ const SUGGESTIONS = [
       "https://images.unsplash.com/photo-1513104890138-7c749659a591?w=600&auto=format&fit=crop",
   },
   {
-    icon: "🍝",
     title: "Explore restaurants",
     prompt: "Find popular restaurants in my city.",
     description: "Explore local favourites",
@@ -39,8 +35,7 @@ const SUGGESTIONS = [
 function GenieAvatar({ small = false }) {
   return (
     <div className={`genie-avatar ${small ? "genie-avatar-small" : ""}`}>
-      ✦
-      <span className="genie-avatar-sparkle">✧</span>
+      G
     </div>
   );
 }
@@ -224,14 +219,16 @@ export default function GenieChat({ token, onCartUpdated }) {
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={handleReset}
-          disabled={sending}
-          className="genie-clear-button"
-        >
-          ↻ <span>New chat</span>
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={handleReset}
+            disabled={sending}
+            className="genie-clear-button"
+          >
+            <span>New chat</span>
+          </button>
+        </div>
       </div>
 
       {/* CHAT BODY */}
@@ -276,14 +273,6 @@ export default function GenieChat({ token, onCartUpdated }) {
                       alt={item.title}
                       loading="lazy"
                     />
-
-                    <span className="genie-food-icon">
-                      {item.icon}
-                    </span>
-
-                    <span className="genie-food-arrow">
-                      ↗
-                    </span>
                   </div>
 
                   <div className="genie-food-info">
@@ -295,7 +284,6 @@ export default function GenieChat({ token, onCartUpdated }) {
             </div>
 
             <div className="genie-trust-note">
-              <span>✓</span>
               Personalized recommendations with dietary guardrails
             </div>
 
@@ -336,11 +324,7 @@ export default function GenieChat({ token, onCartUpdated }) {
 
                           MCP: {tc.tool_name}
 
-                          {tc.blocked_by_guardrail
-                            ? " · Blocked"
-                            : tc.is_error
-                              ? " · Error"
-                              : " · Success"}
+                          {tc.blocked_by_guardrail ? " - Blocked" : tc.is_error ? " - Error" : " - Success"}
                         </span>
                       ))}
                     </div>
@@ -386,7 +370,6 @@ export default function GenieChat({ token, onCartUpdated }) {
           onSubmit={handleSend}
           className="genie-composer"
         >
-          <span className="composer-sparkle">✦</span>
 
           <input
             type="text"
@@ -402,7 +385,7 @@ export default function GenieChat({ token, onCartUpdated }) {
             className="genie-send-button"
             aria-label="Send message"
           >
-            {sending ? "..." : "↑"}
+            {sending ? "..." : "Send"}
           </button>
         </form>
 

@@ -110,7 +110,7 @@ Install the following:
 ### 1. Clone the repository
 
 ```bash
-git clone <YOUR_GITHUB_REPOSITORY_URL>
+git clone https://github.com/ChristinGdaniel/TwiggyGenie.git
 cd TwiggyGenie
 ```
 
@@ -398,7 +398,7 @@ Additional technical documentation:
 Potential extensions include:
 
 - Complete payment gateway integration.
-- Production deployment.
+- - Expand production monitoring and performance optimization.
 - Enhanced live order tracking.
 - Additional AI-powered recommendations.
 - Further frontend improvements.

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any, Callable, Dict, List, Optional
 
 import httpx2
@@ -27,8 +28,9 @@ from app.models.user import User, UserProfile
 MAX_TOOL_TURNS = 8
 MAX_HISTORY_MESSAGES = 20
 
-# Each user's conversations have independent agent state.
+# Each user's conversations have independent agent state and asyncio locks.
 _USER_SESSIONS: Dict[tuple[int, str], AgentSessionState] = {}
+_CONVERSATION_LOCKS: Dict[tuple[int, str], asyncio.Lock] = {}
 
 
 class ToolTraceItem(BaseModel):
@@ -58,6 +60,17 @@ def get_user_session_state(
     return _USER_SESSIONS[session_key]
 
 
+def get_conversation_lock(
+    user_id: int,
+    conversation_id: str = "default",
+) -> asyncio.Lock:
+    """Return a per-(user_id, conversation_id) lock for short critical sections."""
+    session_key = (user_id, conversation_id)
+    if session_key not in _CONVERSATION_LOCKS:
+        _CONVERSATION_LOCKS[session_key] = asyncio.Lock()
+    return _CONVERSATION_LOCKS[session_key]
+
+
 def clear_user_session_state(
     user_id: int,
     conversation_id: Optional[str] = None,
@@ -66,11 +79,13 @@ def clear_user_session_state(
 
     if conversation_id is not None:
         _USER_SESSIONS.pop((user_id, conversation_id), None)
+        _CONVERSATION_LOCKS.pop((user_id, conversation_id), None)
         return
 
     for session_key in list(_USER_SESSIONS):
         if session_key[0] == user_id:
             _USER_SESSIONS.pop(session_key, None)
+            _CONVERSATION_LOCKS.pop(session_key, None)
 
 
 def build_system_instruction(profile: Optional[UserProfile]) -> str:
@@ -165,177 +180,179 @@ async def run_genie_turn(
 
     settings = get_settings()
     client = gemini_client or create_gemini_client()
+    conv_lock = get_conversation_lock(user.id, conversation_id)
 
-    state = get_user_session_state(user.id, conversation_id)
+    async with conv_lock:
+        state = get_user_session_state(user.id, conversation_id)
 
-    # Count each incoming user message as a separate conversation turn.
-    # Gemini's internal tool retries do not increment this counter.
-    state.turn_number += 1
+        # Count each incoming user message as a separate conversation turn.
+        # Gemini's internal tool retries do not increment this counter.
+        state.turn_number += 1
 
-    system_instruction = build_system_instruction(user.profile)
+        system_instruction = build_system_instruction(user.profile)
 
-    tool_trace: List[ToolTraceItem] = []
-    issued_confirmation_id: Optional[str] = None
+        tool_trace: List[ToolTraceItem] = []
+        issued_confirmation_id: Optional[str] = None
 
-    async with open_mcp_session(
-        bearer_token=bearer_token,
-        mcp_url=mcp_url,
-        http_client_factory=http_client_factory,
-    ) as mcp_session:
+        async with open_mcp_session(
+            bearer_token=bearer_token,
+            mcp_url=mcp_url,
+            http_client_factory=http_client_factory,
+        ) as mcp_session:
 
-        tools_result = await mcp_session.list_tools()
-        declarations = mcp_tools_to_gemini_declarations(tools_result.tools)
-        gemini_tools = [types.Tool(function_declarations=declarations)]
+            tools_result = await mcp_session.list_tools()
+            declarations = mcp_tools_to_gemini_declarations(tools_result.tools)
+            gemini_tools = [types.Tool(function_declarations=declarations)]
 
-        # Build conversation contents from this conversation's history.
-        contents: List[types.Content] = []
+            # Build conversation contents from this conversation's history.
+            contents: List[types.Content] = []
 
-        for msg in state.history[-MAX_HISTORY_MESSAGES:]:
-            contents.append(
-                types.Content(
-                    role=msg["role"],
-                    parts=[types.Part.from_text(text=msg["text"])],
-                )
-            )
-
-        contents.append(
-            types.Content(
-                role="user",
-                parts=[types.Part.from_text(text=user_message)],
-            )
-        )
-
-        config = types.GenerateContentConfig(
-            system_instruction=system_instruction,
-            tools=gemini_tools,
-            temperature=0.2,
-        )
-
-        final_reply = ""
-
-        for _ in range(MAX_TOOL_TURNS):
-
-            response = await client.aio.models.generate_content(
-                model=settings.GEMINI_MODEL,
-                contents=contents,
-                config=config,
-            )
-
-            function_calls = getattr(response, "function_calls", None) or []
-
-            if not function_calls:
-                final_reply = (getattr(response, "text", None) or "").strip()
-                break
-
-            # Append model's tool-call turn.
-            if getattr(response, "candidates", None):
-                contents.append(response.candidates[0].content)
-
-            # Execute each requested tool with code-enforced guardrails.
-            tool_response_parts: List[types.Part] = []
-
-            for fc in function_calls:
-
-                tool_name = fc.name
-                args = dict(fc.args or {})
-
-                allowed, block_reason = validate_agent_tool_call(
-                    tool_name=tool_name,
-                    args=args,
-                    state=state,
-                    user_message=user_message,
-                )
-
-                if not allowed:
-
-                    tool_trace.append(
-                        ToolTraceItem(
-                            tool_name=tool_name,
-                            arguments=args,
-                            is_error=True,
-                            blocked_by_guardrail=True,
-                        )
-                    )
-
-                    payload: Dict[str, Any] = {
-                        "error": block_reason
-                    }
-
-                else:
-
-                    is_error, raw_payload = await execute_mcp_tool(
-                        mcp_session,
-                        tool_name,
-                        args,
-                    )
-
-                    payload = sanitize_tool_output(
-                        tool_name,
-                        raw_payload,
-                    )
-
-                    if not is_error:
-
-                        record_tool_result_state(
-                            tool_name,
-                            payload,
-                            state,
-                            args,
-                        )
-
-                        if (
-                            tool_name == "preview_order"
-                            and isinstance(payload, dict)
-                        ):
-                            issued_confirmation_id = payload.get(
-                                "confirmation_id"
-                            )
-
-                    tool_trace.append(
-                        ToolTraceItem(
-                            tool_name=tool_name,
-                            arguments=args,
-                            is_error=is_error,
-                            blocked_by_guardrail=False,
-                        )
-                    )
-
-                tool_response_parts.append(
-                    types.Part.from_function_response(
-                        name=tool_name,
-                        response=(
-                            payload
-                            if isinstance(payload, dict)
-                            else {"result": payload}
-                        ),
+            for msg in state.history[-MAX_HISTORY_MESSAGES:]:
+                contents.append(
+                    types.Content(
+                        role=msg["role"],
+                        parts=[types.Part.from_text(text=msg["text"])],
                     )
                 )
 
             contents.append(
                 types.Content(
                     role="user",
-                    parts=tool_response_parts,
+                    parts=[types.Part.from_text(text=user_message)],
                 )
             )
 
-        if not final_reply:
-
-            final_reply = (
-                "I processed your request using the ordering tools, "
-                "but could not generate a final summary. Please try again."
+            config = types.GenerateContentConfig(
+                system_instruction=system_instruction,
+                tools=gemini_tools,
+                temperature=0.2,
             )
 
-        # Save history only inside this conversation.
-        state.history.append(
-            {"role": "user", "text": user_message}
-        )
+            final_reply = ""
 
-        state.history.append(
-            {"role": "model", "text": final_reply}
-        )
+            for _ in range(MAX_TOOL_TURNS):
 
-        return ChatResponse(
-            reply=final_reply,
-            tool_calls=tool_trace,
-            confirmation_id=issued_confirmation_id,
-        )
+                response = await client.aio.models.generate_content(
+                    model=settings.GEMINI_MODEL,
+                    contents=contents,
+                    config=config,
+                )
+
+                function_calls = getattr(response, "function_calls", None) or []
+
+                if not function_calls:
+                    final_reply = (getattr(response, "text", None) or "").strip()
+                    break
+
+                # Append model's tool-call turn.
+                if getattr(response, "candidates", None):
+                    contents.append(response.candidates[0].content)
+
+                # Execute each requested tool with code-enforced guardrails.
+                tool_response_parts: List[types.Part] = []
+
+                for fc in function_calls:
+
+                    tool_name = fc.name
+                    args = dict(fc.args or {})
+
+                    allowed, block_reason = validate_agent_tool_call(
+                        tool_name=tool_name,
+                        args=args,
+                        state=state,
+                        user_message=user_message,
+                    )
+
+                    if not allowed:
+
+                        tool_trace.append(
+                            ToolTraceItem(
+                                tool_name=tool_name,
+                                arguments=args,
+                                is_error=True,
+                                blocked_by_guardrail=True,
+                            )
+                        )
+
+                        payload: Dict[str, Any] = {
+                            "error": block_reason
+                        }
+
+                    else:
+
+                        is_error, raw_payload = await execute_mcp_tool(
+                            mcp_session,
+                            tool_name,
+                            args,
+                        )
+
+                        payload = sanitize_tool_output(
+                            tool_name,
+                            raw_payload,
+                        )
+
+                        if not is_error:
+
+                            record_tool_result_state(
+                                tool_name,
+                                payload,
+                                state,
+                                args,
+                            )
+
+                            if (
+                                tool_name == "preview_order"
+                                and isinstance(payload, dict)
+                            ):
+                                issued_confirmation_id = payload.get(
+                                    "confirmation_id"
+                                )
+
+                        tool_trace.append(
+                            ToolTraceItem(
+                                tool_name=tool_name,
+                                arguments=args,
+                                is_error=is_error,
+                                blocked_by_guardrail=False,
+                            )
+                        )
+
+                    tool_response_parts.append(
+                        types.Part.from_function_response(
+                            name=tool_name,
+                            response=(
+                                payload
+                                if isinstance(payload, dict)
+                                else {"result": payload}
+                            ),
+                        )
+                    )
+
+                contents.append(
+                    types.Content(
+                        role="user",
+                        parts=tool_response_parts,
+                    )
+                )
+
+            if not final_reply:
+
+                final_reply = (
+                    "I processed your request using the ordering tools, "
+                    "but could not generate a final summary. Please try again."
+                )
+
+            # Save history only inside this conversation.
+            state.history.append(
+                {"role": "user", "text": user_message}
+            )
+
+            state.history.append(
+                {"role": "model", "text": final_reply}
+            )
+
+            return ChatResponse(
+                reply=final_reply,
+                tool_calls=tool_trace,
+                confirmation_id=issued_confirmation_id,
+            )
