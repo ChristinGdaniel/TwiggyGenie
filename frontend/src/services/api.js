@@ -1,6 +1,24 @@
 ﻿const API_BASE_URL =
   import.meta.env.VITE_API_BASE_URL || "http://localhost:8001";
 
+function getReadableError(value) {
+  if (typeof value === "string") return value;
+
+  if (Array.isArray(value)) {
+    return value.map((item) => {
+      if (typeof item === "string") return item;
+      return item?.msg || item?.message || JSON.stringify(item);
+    }).join(", ");
+  }
+
+  if (value && typeof value === "object") {
+    if (value.detail) return getReadableError(value.detail);
+    if (value.message) return getReadableError(value.message);
+    return JSON.stringify(value);
+  }
+
+  return "";
+}
 async function apiRequest(path, token = null, options = {}) {
   const headers = {
     ...(options.body ? { "Content-Type": "application/json" } : {}),
@@ -24,7 +42,7 @@ async function apiRequest(path, token = null, options = {}) {
 
   if (!response.ok) {
     throw new Error(
-      data.detail || data.message || `Request failed: ${response.status}`
+      getReadableError(data.detail) || getReadableError(data.message) || `Request failed: ${response.status}`
     );
   }
 
@@ -226,3 +244,4 @@ export function getPaymentHistory(token) {
 export function getPayment(token, paymentId) {
   return apiRequest(`/api/payments/${paymentId}`, token);
 }
+
