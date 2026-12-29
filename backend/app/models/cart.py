@@ -1,7 +1,7 @@
 """Shopping cart ORM models scoped per user."""
 
 from datetime import datetime
-from typing import TYPE_CHECKING, List
+from typing import TYPE_CHECKING, List, Optional
 
 from sqlalchemy import CheckConstraint, Float, ForeignKey, Integer, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -66,6 +66,12 @@ class CartItem(Base):
     )
     quantity: Mapped[int] = mapped_column(Integer, nullable=False)
     unit_price: Mapped[float] = mapped_column(Float, nullable=False)
+    offer_id: Mapped[Optional[int]] = mapped_column(
+        Integer,
+        ForeignKey("offers.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    original_unit_price: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
 
     cart: Mapped["Cart"] = relationship(back_populates="items")
     dish: Mapped["Dish"] = relationship()

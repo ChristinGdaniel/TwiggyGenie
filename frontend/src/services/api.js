@@ -1,4 +1,4 @@
-﻿const API_BASE_URL =
+const API_BASE_URL =
   import.meta.env.VITE_API_BASE_URL || "http://localhost:8001";
 
 function getReadableError(value) {
@@ -116,6 +116,12 @@ export function confirmOrder(token, confirmationId) {
 
 export function listOrders(token) {
   return apiRequest("/api/orders", token);
+}
+
+export function cancelOrder(token, orderId) {
+  return apiRequest(`/api/orders/${orderId}/cancel`, token, {
+    method: "POST",
+  });
 }
 
 // Chat history
@@ -245,3 +251,41 @@ export function getPayment(token, paymentId) {
   return apiRequest(`/api/payments/${paymentId}`, token);
 }
 
+
+// Weather, Offers & Discovery
+export function getWeather(token) {
+  return apiRequest("/api/weather", token);
+}
+
+export function getOffers(token, city = null) {
+  const qs = city ? `?city=${encodeURIComponent(city)}` : "";
+  return apiRequest(`/api/offers${qs}`, token);
+}
+
+export function getDashboardRecommendations(token) {
+  return apiRequest("/api/offers/recommendations", token);
+}
+
+export function getRestaurants(token, params = {}) {
+  const qs = new URLSearchParams();
+  Object.entries(params).forEach(([k, v]) => {
+    if (v !== null && v !== undefined && v !== "") qs.set(k, String(v));
+  });
+  const suffix = qs.toString() ? `?${qs.toString()}` : "";
+  return apiRequest(`/api/restaurants${suffix}`, token);
+}
+
+export function getRestaurantMenu(token, restaurantId) {
+  return apiRequest(`/api/restaurants/${encodeURIComponent(restaurantId)}/menu`, token);
+}
+
+export function addToCart(token, dishId, quantity = 1, offerId = null) {
+  const body = { dish_id: dishId, quantity };
+  if (offerId !== null && offerId !== undefined) {
+    body.offer_id = offerId;
+  }
+  return apiRequest("/api/cart/items", token, {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}

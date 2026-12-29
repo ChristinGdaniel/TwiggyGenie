@@ -13,10 +13,13 @@ from app.api.auth import router as auth_router
 from app.api.cart import router as cart_router
 from app.api.chat import router as chat_router
 from app.api.eval import router as eval_router
+from app.api.offers import router as offers_router
 from app.api.orders import router as orders_router
 from app.api.payments import router as payments_router
 from app.api.profile import router as profile_router
 from app.api.restaurants import router as restaurants_router
+from app.api.voice import router as voice_router
+from app.api.weather import router as weather_router
 from app.core.config import get_settings
 from app.database.session import get_db, init_db
 from app.mcp.auth import MCPBearerAuthMiddleware, set_db_dependency_resolver
@@ -83,6 +86,9 @@ app.include_router(orders_router)
 app.include_router(payments_router)
 app.include_router(eval_router)
 app.include_router(chat_router)
+app.include_router(weather_router)
+app.include_router(offers_router)
+app.include_router(voice_router)
 
 # Mount authenticated MCP Streamable HTTP server at /mcp
 set_db_dependency_resolver(lambda: app.dependency_overrides.get(get_db, get_db))

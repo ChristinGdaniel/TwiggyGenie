@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from "react";
 
 import AuthPanel from "./components/AuthPanel";
 import CartSidebar from "./components/CartSidebar";
+import DashboardSections from "./components/DashboardSections";
 import GenieChat from "./components/GenieChat";
 import ProfileEditor from "./components/ProfileEditor";
 
@@ -268,6 +269,14 @@ export default function App() {
             </aside>
 
           </div>
+
+          {activeTab === "assistant" && (
+            <DashboardSections
+              token={token}
+              profile={profile}
+              onCartUpdated={refreshData}
+            />
+          )}
 
           {/* FOOTER */}
           <footer className="tg-footer">

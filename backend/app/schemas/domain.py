@@ -54,6 +54,7 @@ class RestaurantSchema(BaseModel):
     open_hours: str = Field(min_length=1, max_length=32)
     is_open: bool
     price_band: int = Field(ge=1, le=4)
+    image_url: Optional[str] = None
 
 
 class DishSchema(BaseModel):
@@ -69,6 +70,7 @@ class DishSchema(BaseModel):
     price: float = Field(ge=0)
     prep_minutes: int = Field(ge=0)
     rating: float = Field(ge=0, le=5)
+    image_url: Optional[str] = None
 
 
 class CartItemSchema(BaseModel):

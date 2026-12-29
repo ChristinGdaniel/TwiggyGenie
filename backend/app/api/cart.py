@@ -34,7 +34,7 @@ def add_cart_item(
     db: Session = Depends(get_db),
 ) -> CartResponse:
     """Add a dish to the authenticated user's shopping cart."""
-    return add_item_to_cart(db, current_user, payload.dish_id, payload.quantity)
+    return add_item_to_cart(db, current_user, payload.dish_id, payload.quantity, payload.offer_id)
 
 
 @router.put("/items/{item_id}", response_model=CartResponse)

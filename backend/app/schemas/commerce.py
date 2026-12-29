@@ -16,6 +16,7 @@ class RestaurantWithETA(RestaurantSchema):
 class CartItemAddRequest(BaseModel):
     dish_id: str = Field(min_length=1, max_length=16)
     quantity: int = Field(gt=0, le=50)
+    offer_id: Optional[int] = Field(default=None, gt=0)
 
 
 class CartItemUpdateRequest(BaseModel):
@@ -31,6 +32,9 @@ class CartItemDetail(BaseModel):
     restaurant_id: str
     quantity: int
     unit_price: float
+    original_unit_price: Optional[float] = None
+    offer_id: Optional[int] = None
+    image_url: Optional[str] = None
     line_total: float
 
 
@@ -38,6 +42,7 @@ class CartResponse(BaseModel):
     id: int
     user_id: int
     restaurant_id: Optional[str] = None
+    restaurant_name: Optional[str] = None
     items: List[CartItemDetail] = Field(default_factory=list)
     total_amount: float = 0.0
 
@@ -78,6 +83,7 @@ class OrderDetailResponse(BaseModel):
     id: int
     user_id: int
     restaurant_id: str
+    restaurant_name: Optional[str] = None
     total_amount: float
     delivery_address: str
     status: OrderStatus

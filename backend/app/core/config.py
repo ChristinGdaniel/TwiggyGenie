@@ -1,4 +1,4 @@
-﻿"""Application configuration loaded from environment variables."""
+"""Application configuration loaded from environment variables."""
 
 from functools import lru_cache
 from pathlib import Path
@@ -33,8 +33,14 @@ class Settings(BaseSettings):
 
     GEMINI_API_KEY: str = ""
     GEMINI_MODEL: str = "gemini-2.5-flash"
+    GEMINI_LIVE_MODEL: str = "gemini-3.8-live"
 
     MCP_SERVER_URL: str = "http://localhost:8000/mcp"
+
+    # Live Voice Mode limits
+    VOICE_MAX_AUDIO_CHUNK_BYTES: int = 65536
+    VOICE_MAX_CONNECTIONS_PER_USER: int = 2
+    VOICE_MAX_CHUNKS_PER_SECOND: int = 60
 
     # Razorpay Payment Gateway
     RAZORPAY_KEY_ID: str = ""

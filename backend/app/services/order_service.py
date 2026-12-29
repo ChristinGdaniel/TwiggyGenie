@@ -21,6 +21,8 @@ from app.schemas.commerce import (
     OrderPreviewResponse,
 )
 from app.services.eta_service import calculate_delivery_eta
+from app.services.image_service import get_dish_image_url
+from app.services.offer_service import calculate_offer_unit_price, validate_offer_for_dish
 from app.services.order_simulator import start_order_simulation
 from app.services.safety_service import check_dish_safety
 
@@ -75,7 +77,12 @@ def _validate_cart_for_order(
                 detail="All items in an order must belong to the same restaurant.",
             )
 
-        unit_price = round(float(dish.price), 2)
+        original_price = round(float(dish.price), 2)
+        unit_price = original_price
+        if item.offer_id is not None:
+            offer = validate_offer_for_dish(db, item.offer_id, dish)
+            unit_price = calculate_offer_unit_price(original_price, offer, item.quantity)
+
         line_total = round(unit_price * item.quantity, 2)
         total_amount += line_total
         max_prep_minutes = max(max_prep_minutes, int(dish.prep_minutes))
@@ -87,6 +94,9 @@ def _validate_cart_for_order(
                 restaurant_id=dish.restaurant_id,
                 quantity=item.quantity,
                 unit_price=unit_price,
+                original_unit_price=original_price if item.offer_id else None,
+                offer_id=item.offer_id,
+                image_url=dish.image_url or get_dish_image_url(dish.name),
                 line_total=line_total,
             )
         )
@@ -169,10 +179,12 @@ def _serialize_order(db: Session, order: Order) -> OrderDetailResponse:
                 line_total=round(item.unit_price * item.quantity, 2),
             )
         )
+    restaurant = db.get(Restaurant, order.restaurant_id)
     return OrderDetailResponse(
         id=order.id,
         user_id=order.user_id,
         restaurant_id=order.restaurant_id,
+        restaurant_name=restaurant.name if restaurant else None,
         total_amount=order.total_amount,
         delivery_address=order.delivery_address,
         status=order.status,
@@ -237,6 +249,8 @@ def confirm_order(db: Session, user: User, confirmation_id: str) -> OrderDetailR
                 dish_id=item.dish_id,
                 quantity=item.quantity,
                 unit_price=item.unit_price,
+                offer_id=item.offer_id,
+                original_unit_price=item.original_unit_price,
             )
         )
 

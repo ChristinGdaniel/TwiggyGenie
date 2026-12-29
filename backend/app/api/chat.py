@@ -1,3 +1,4 @@
+
 """Authenticated conversational AI endpoint for the Genie assistant."""
 
 import json
@@ -114,6 +115,7 @@ async def stream_chat_with_genie(
                         for tool in result.tool_calls
                     ],
                     "confirmation_id": result.confirmation_id,
+                    "cards": result.cards,
                 },
             )
 

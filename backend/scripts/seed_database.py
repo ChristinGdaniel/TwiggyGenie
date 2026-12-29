@@ -22,6 +22,7 @@ if str(BACKEND_DIR) not in sys.path:
 
 from app.database.session import SessionLocal, init_db  # noqa: E402
 from app.models.catalog import Dish, Restaurant  # noqa: E402
+from app.services.image_service import get_dish_image_url, get_restaurant_image_url  # noqa: E402
 
 
 def _load_json(path: Path) -> List[Dict[str, Any]]:
@@ -61,6 +62,7 @@ def seed_database(db: Session, dataset_dir: Path | None = None) -> Dict[str, int
                 open_hours=row["open_hours"],
                 is_open=bool(row["is_open"]),
                 price_band=int(row["price_band"]),
+                image_url=get_restaurant_image_url(row["cuisine"]),
             )
         )
         restaurants_inserted += 1
@@ -88,6 +90,7 @@ def seed_database(db: Session, dataset_dir: Path | None = None) -> Dict[str, int
                 price=float(row["price"]),
                 prep_minutes=int(row["prep_minutes"]),
                 rating=float(row["rating"]),
+                image_url=get_dish_image_url(row["name"]),
             )
         )
         dishes_inserted += 1

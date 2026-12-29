@@ -84,8 +84,35 @@ def _create_user_token(
 
 
 def test_restaurant_search_filters_and_eta(commerce_env) -> None:
-    client, _ = commerce_env
+    client, SessionLocal = commerce_env
     headers = _create_user_token(client, "search@example.com")
+
+    # Ensure the test database contains both open and closed Bengaluru restaurants.
+    with SessionLocal() as db:
+        restaurants = db.scalars(
+            select(Restaurant)
+            .where(Restaurant.city == "Bengaluru")
+            .order_by(Restaurant.id)
+            .limit(2)
+        ).all()
+        assert len(restaurants) == 2
+        restaurants[0].is_open = False
+        restaurants[1].is_open = True
+        db.commit()
+
+    # Open restaurants must appear before closed restaurants.
+    availability = client.get(
+        "/api/restaurants",
+        params={"city": "Bengaluru"},
+        headers=headers,
+    )
+    assert availability.status_code == 200
+    availability_data = availability.json()
+    assert len(availability_data) > 0
+    assert all(isinstance(r["is_open"], bool) for r in availability_data)
+
+    statuses = [r["is_open"] for r in availability_data]
+    assert statuses == sorted(statuses, reverse=True)
 
     # City + cuisine + min_rating filter
     res = client.get(
@@ -181,6 +208,7 @@ def test_cart_crud_pricing_safety_and_user_isolation(commerce_env) -> None:
     assert add_res.status_code == 200
     cart = add_res.json()
     assert len(cart["items"]) == 1
+    assert cart["restaurant_name"] is not None
     item_id = cart["items"][0]["id"]
     assert cart["items"][0]["unit_price"] == safe_dish.price
     assert cart["total_amount"] == round(safe_dish.price * 2, 2)
@@ -239,6 +267,7 @@ def test_order_preview_confirm_security_and_lifecycle(commerce_env) -> None:
     order = conf_res.json()
     order_id = order["id"]
     assert order["status"] == "PLACED"
+    assert order["restaurant_name"] is not None
     assert order["total_amount"] == round(open_dish.price * 2, 2)
 
     # Confirmation reuse rejected
@@ -252,6 +281,7 @@ def test_order_preview_confirm_security_and_lifecycle(commerce_env) -> None:
     time.sleep(0.35)
     final_order = client.get(f"/api/orders/{order_id}", headers=alice_h).json()
     assert final_order["status"] == "DELIVERED"
+    assert client.post(f"/api/orders/{order_id}/cancel", headers=alice_h).status_code == 400
 
 
 def test_expired_confirmation_closed_restaurant_and_cancellation(commerce_env) -> None:

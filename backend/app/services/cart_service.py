@@ -11,6 +11,8 @@ from app.models.cart import Cart, CartItem
 from app.models.catalog import Dish, Restaurant
 from app.models.user import User
 from app.schemas.commerce import CartItemDetail, CartResponse
+from app.services.image_service import get_dish_image_url
+from app.services.offer_service import calculate_offer_unit_price, validate_offer_for_dish
 from app.services.safety_service import check_dish_safety
 
 
@@ -38,7 +40,15 @@ def build_cart_response(db: Session, cart: Cart) -> CartResponse:
         if dish is None:
             continue
         restaurant_id = dish.restaurant_id
-        unit_price = round(float(dish.price), 2)
+        original_price = round(float(dish.price), 2)
+        unit_price = original_price
+        if item.offer_id is not None:
+            try:
+                offer = validate_offer_for_dish(db, item.offer_id, dish)
+                unit_price = calculate_offer_unit_price(original_price, offer, item.quantity)
+            except HTTPException:
+                # Expired/invalid offer falls back to standard price until removed or re-previewed
+                unit_price = original_price
         line_total = round(unit_price * item.quantity, 2)
         total += line_total
         details.append(
@@ -49,14 +59,20 @@ def build_cart_response(db: Session, cart: Cart) -> CartResponse:
                 restaurant_id=dish.restaurant_id,
                 quantity=item.quantity,
                 unit_price=unit_price,
+                original_unit_price=original_price if item.offer_id else None,
+                offer_id=item.offer_id,
+                image_url=dish.image_url or get_dish_image_url(dish.name),
                 line_total=line_total,
             )
         )
+
+    restaurant = db.get(Restaurant, restaurant_id) if restaurant_id else None
 
     return CartResponse(
         id=cart.id,
         user_id=cart.user_id,
         restaurant_id=restaurant_id,
+        restaurant_name=restaurant.name if restaurant else None,
         items=details,
         total_amount=round(total, 2),
     )
@@ -69,7 +85,13 @@ def get_cart(db: Session, user: User) -> CartResponse:
     return build_cart_response(db, cart)
 
 
-def add_item_to_cart(db: Session, user: User, dish_id: str, quantity: int) -> CartResponse:
+def add_item_to_cart(
+    db: Session,
+    user: User,
+    dish_id: str,
+    quantity: int,
+    offer_id: Optional[int] = None,
+) -> CartResponse:
     """Add a dish to the user's cart after validating availability and safety."""
     dish = db.get(Dish, dish_id)
     if dish is None:
@@ -102,16 +124,29 @@ def add_item_to_cart(db: Session, user: User, dish_id: str, quantity: int) -> Ca
             )
 
     existing_item = next((i for i in existing_items if i.dish_id == dish.id), None)
+    new_qty = (existing_item.quantity + quantity) if existing_item is not None else quantity
+    active_offer_id = offer_id if offer_id is not None else (existing_item.offer_id if existing_item else None)
+    original_price = round(float(dish.price), 2)
+    unit_price = original_price
+
+    if active_offer_id is not None:
+        offer = validate_offer_for_dish(db, active_offer_id, dish)
+        unit_price = calculate_offer_unit_price(original_price, offer, new_qty)
+
     if existing_item is not None:
-        existing_item.quantity += quantity
-        existing_item.unit_price = float(dish.price)
+        existing_item.quantity = new_qty
+        existing_item.unit_price = unit_price
+        existing_item.offer_id = active_offer_id
+        existing_item.original_unit_price = original_price if active_offer_id else None
     else:
         db.add(
             CartItem(
                 cart_id=cart.id,
                 dish_id=dish.id,
                 quantity=quantity,
-                unit_price=float(dish.price),
+                unit_price=unit_price,
+                offer_id=active_offer_id,
+                original_unit_price=original_price if active_offer_id else None,
             )
         )
 
@@ -141,7 +176,18 @@ def update_cart_item(db: Session, user: User, item_id: int, quantity: int) -> Ca
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=reason)
 
     item.quantity = quantity
-    item.unit_price = float(dish.price)
+    original_price = round(float(dish.price), 2)
+    if item.offer_id is not None:
+        try:
+            offer = validate_offer_for_dish(db, item.offer_id, dish)
+            item.unit_price = calculate_offer_unit_price(original_price, offer, quantity)
+            item.original_unit_price = original_price
+        except HTTPException:
+            item.offer_id = None
+            item.original_unit_price = None
+            item.unit_price = original_price
+    else:
+        item.unit_price = original_price
     cart.updated_at = utc_now()
     db.commit()
     return build_cart_response(db, cart)

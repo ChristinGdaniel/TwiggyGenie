@@ -78,6 +78,12 @@ class OrderItem(Base):
     )
     quantity: Mapped[int] = mapped_column(Integer, nullable=False)
     unit_price: Mapped[float] = mapped_column(Float, nullable=False)
+    offer_id: Mapped[Optional[int]] = mapped_column(
+        Integer,
+        ForeignKey("offers.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    original_unit_price: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
 
     order: Mapped["Order"] = relationship(back_populates="items")
     dish: Mapped["Dish"] = relationship()

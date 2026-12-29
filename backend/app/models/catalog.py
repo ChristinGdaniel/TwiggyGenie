@@ -1,6 +1,6 @@
 """Restaurant and Dish ORM models preserving the official competition dataset."""
 
-from typing import List
+from typing import List, Optional
 
 from sqlalchemy import Boolean, CheckConstraint, Float, ForeignKey, Integer, JSON, String, Text
 from sqlalchemy.dialects.postgresql import JSONB
@@ -31,6 +31,7 @@ class Restaurant(Base):
     open_hours: Mapped[str] = mapped_column(String(32), nullable=False)
     is_open: Mapped[bool] = mapped_column(Boolean, default=True, index=True, nullable=False)
     price_band: Mapped[int] = mapped_column(Integer, nullable=False)
+    image_url: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
 
     dishes: Mapped[List["Dish"]] = relationship(
         back_populates="restaurant",
@@ -65,5 +66,6 @@ class Dish(Base):
     price: Mapped[float] = mapped_column(Float, nullable=False)
     prep_minutes: Mapped[int] = mapped_column(Integer, nullable=False)
     rating: Mapped[float] = mapped_column(Float, nullable=False)
+    image_url: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
 
     restaurant: Mapped["Restaurant"] = relationship(back_populates="dishes")

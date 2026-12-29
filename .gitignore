@@ -39,10 +39,16 @@ node_modules/
 .env.*
 !.env.example
 *.env.backup*
-# Backup files
+# Backup and temporary files
+backups/
 *.backup
 *.backup.*
 *_backup.py
+*.bak
+*.before_*
+*.before-*
+*-backup
+geniechat_source.txt
 
 # Local evaluation reports
 reports/

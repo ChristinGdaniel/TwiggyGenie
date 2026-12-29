@@ -354,3 +354,59 @@ def test_genie_multi_tool_mcp_flow_and_guardrails(genie_env) -> None:
         assert all(not t.is_error for t in result.tool_calls)
         assert result.confirmation_id is not None
         assert "Please confirm" in result.reply
+
+
+def test_build_visual_cards_deduplicates_limits_and_filters_unsafe() -> None:
+    from app.agent import genie as genie_mod
+
+    profile = SimpleNamespace(diet="veg", allergens=["peanut"])
+
+    # 1. Restaurant cards deduplicated by (type, id)
+    rest_payload = {
+        "restaurants": [
+            {"id": "R001", "name": "Dosa Hub", "cuisine": "South Indian", "rating": 4.5, "is_open": True},
+            {"id": "R001", "name": "Dosa Hub", "cuisine": "South Indian", "rating": 4.5, "is_open": True},
+            {"id": "R002", "name": "Idli House", "cuisine": "South Indian", "rating": 4.2, "is_open": False},
+            {"id": "R003", "name": "Unknown Cafe", "cuisine": "South Indian", "rating": 4.0},
+        ]
+    }
+    rest_cards = asyncio.run(
+        genie_mod.build_visual_cards("search_restaurants", rest_payload, profile=profile)
+    )
+    assert [c["id"] for c in rest_cards] == ["R001", "R002", "R003"]
+    availability_by_id = {c["id"]: c.get("is_open") for c in rest_cards}
+    assert availability_by_id == {
+        "R001": True,
+        "R002": False,
+        "R003": None,
+    }
+
+    # 2. Dish cards filter out nonveg/allergen dishes, deduplicate, and cap lookups at 12
+    dishes = [
+        {"id": "D_NONVEG", "restaurant_id": "R001", "name": "Chicken Curry", "veg_type": "nonveg", "jain_friendly": False, "allergens": [], "price": 250, "rating": 4.5},
+        {"id": "D_PEANUT", "restaurant_id": "R001", "name": "Peanut Chutney", "veg_type": "veg", "jain_friendly": True, "allergens": ["peanut"], "price": 120, "rating": 4.3},
+    ]
+    for i in range(15):
+        dishes.append(
+            {
+                "id": f"D_SAFE_{i}",
+                "restaurant_id": "R001",
+                "name": f"Safe Dosa {i}",
+                "veg_type": "veg",
+                "jain_friendly": True,
+                "allergens": [],
+                "price": 150,
+                "rating": 4.4,
+            }
+        )
+    # Duplicate safe dish
+    dishes.append(dict(dishes[2]))
+
+    dish_cards = asyncio.run(
+        genie_mod.build_visual_cards("get_menu", {"dishes": dishes}, profile=profile)
+    )
+    returned_ids = [c["id"] for c in dish_cards]
+    assert "D_NONVEG" not in returned_ids
+    assert "D_PEANUT" not in returned_ids
+    assert len(dish_cards) == 12
+    assert all(c["image"].startswith("https://") for c in dish_cards)

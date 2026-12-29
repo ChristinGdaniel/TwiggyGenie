@@ -117,7 +117,11 @@ def get_menu(
 
 
 @mcp_server.tool()
-def add_to_cart(dish_id: str, quantity: int = 1) -> CartResponse:
+def add_to_cart(
+    dish_id: str,
+    quantity: int = 1,
+    offer_id: Optional[int] = None,
+) -> CartResponse:
     """Add a dish to the authenticated user's cart after checking restaurant status, diet, and allergens."""
     if quantity <= 0:
         raise ValueError("Quantity must be greater than zero.")
@@ -125,7 +129,13 @@ def add_to_cart(dish_id: str, quantity: int = 1) -> CartResponse:
     try:
         with get_mcp_db() as db:
             user = get_authenticated_mcp_user(db)
-            return cart_service.add_item_to_cart(db, user, dish_id, quantity)
+            return cart_service.add_item_to_cart(
+                db,
+                user,
+                dish_id,
+                quantity,
+                offer_id=offer_id,
+            )
 
     except HTTPException as exc:
         raise ValueError(exc.detail) from exc

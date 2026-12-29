@@ -11,6 +11,7 @@ from app.models.catalog import Dish, Restaurant
 from app.models.user import UserProfile
 from app.schemas.commerce import RestaurantWithETA
 from app.services.eta_service import calculate_delivery_eta
+from app.services.image_service import get_dish_image_url, get_restaurant_image_url
 
 
 def list_restaurants(
@@ -61,7 +62,7 @@ def list_restaurants(
         stmt = stmt.where(Restaurant.id.in_(qualifying_dishes))
 
     restaurants = db.scalars(
-        stmt.order_by(Restaurant.rating.desc(), Restaurant.id.asc())
+        stmt.order_by(Restaurant.is_open.desc(), Restaurant.rating.desc(), Restaurant.id.asc())
     ).all()
 
     if not restaurants:
@@ -111,6 +112,7 @@ def list_restaurants(
                 open_hours=restaurant.open_hours,
                 is_open=restaurant.is_open,
                 price_band=restaurant.price_band,
+                image_url=restaurant.image_url or get_restaurant_image_url(restaurant.cuisine),
                 distance_km=distance_km,
                 estimated_eta_minutes=eta_minutes,
             )
@@ -162,6 +164,7 @@ def get_restaurant_detail(
         open_hours=restaurant.open_hours,
         is_open=restaurant.is_open,
         price_band=restaurant.price_band,
+        image_url=restaurant.image_url or get_restaurant_image_url(restaurant.cuisine),
         distance_km=distance_km,
         estimated_eta_minutes=eta_minutes,
     )
@@ -202,7 +205,10 @@ def get_restaurant_menu(
     if max_price is not None:
         stmt = stmt.where(Dish.price <= max_price)
 
-    dishes = db.scalars(stmt.order_by(Dish.id.asc())).all()
+    dishes = list(db.scalars(stmt.order_by(Dish.id.asc())).all())
+    for dish in dishes:
+        if not dish.image_url:
+            dish.image_url = get_dish_image_url(dish.name)
 
     if exclude_allergens:
         blocked = {

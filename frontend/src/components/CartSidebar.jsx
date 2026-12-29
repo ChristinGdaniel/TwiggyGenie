@@ -1,5 +1,6 @@
-﻿import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
+  cancelOrder,
   clearCart,
   confirmOrder,
   previewOrder,
@@ -7,6 +8,25 @@ import {
   updateCartItem,
   processMockPayment,
 } from "../services/api";
+
+const ORDER_STEPS = [
+  "PLACED",
+  "ACCEPTED",
+  "PREPARING",
+  "OUT_FOR_DELIVERY",
+  "DELIVERED",
+];
+
+const STATUS_BADGE_STYLES = {
+  PLACED: "bg-blue-50 text-blue-700 border-blue-200",
+  ACCEPTED: "bg-indigo-50 text-indigo-700 border-indigo-200",
+  PREPARING: "bg-amber-50 text-amber-800 border-amber-200",
+  OUT_FOR_DELIVERY: "bg-orange-50 text-orange-700 border-orange-200",
+  DELIVERED: "bg-emerald-50 text-emerald-700 border-emerald-200",
+  CANCELLED: "bg-red-50 text-red-700 border-red-200",
+};
+
+const TERMINAL_STATUSES = new Set(["DELIVERED", "CANCELLED"]);
 
 export default function CartSidebar({ token, cart, orders, onRefresh }) {
   const [preview, setPreview] = useState(null);
@@ -16,6 +36,37 @@ export default function CartSidebar({ token, cart, orders, onRefresh }) {
   const [simulateOutcome, setSimulateOutcome] = useState("SUCCESS");
   const [paymentResult, setPaymentResult] = useState(null);
   const [paymentError, setPaymentError] = useState("");
+  const [orderNotice, setOrderNotice] = useState("");
+  const [orderError, setOrderError] = useState("");
+  const [cancellingId, setCancellingId] = useState(null);
+
+  // Poll order status only while at least one non-terminal order exists
+  const hasActiveOrders = Boolean(
+    orders?.some((o) => !TERMINAL_STATUSES.has(o.status))
+  );
+
+  useEffect(() => {
+    if (!token || !hasActiveOrders) return undefined;
+    const timer = setInterval(() => {
+      onRefresh?.();
+    }, 5000);
+    return () => clearInterval(timer);
+  }, [token, hasActiveOrders, onRefresh]);
+
+  const handleCancelOrder = async (orderId) => {
+    setOrderNotice("");
+    setOrderError("");
+    setCancellingId(orderId);
+    try {
+      await cancelOrder(token, orderId);
+      setOrderNotice(`Order #${orderId} cancelled.`);
+      await onRefresh?.();
+    } catch (err) {
+      setOrderError(err.message || "Unable to cancel order.");
+    } finally {
+      setCancellingId(null);
+    }
+  };
 
   const handleQty = async (itemId, nextQty) => {
     setError("");
@@ -115,8 +166,8 @@ export default function CartSidebar({ token, cart, orders, onRefresh }) {
           <div>
             <h2 className="font-semibold text-slate-800">Live Cart</h2>
             <p className="text-xs text-slate-500">
-              {cart?.restaurant_id
-                ? `Restaurant: ${cart.restaurant_id}`
+              {cart?.restaurant_name || cart?.restaurant_id
+                ? `Restaurant: ${cart.restaurant_name || cart.restaurant_id}`
                 : "No restaurant selected"}
             </p>
           </div>
@@ -340,36 +391,93 @@ export default function CartSidebar({ token, cart, orders, onRefresh }) {
 
       {orders?.length > 0 && (
         <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4">
-          <h3 className="font-semibold text-slate-800 mb-2 text-sm">
-            Recent Orders
-          </h3>
+          <div className="flex items-center justify-between mb-3">
+            <h3 className="font-semibold text-slate-800 text-sm">
+              Recent Orders
+            </h3>
+            {hasActiveOrders && (
+              <span className="text-[11px] text-orange-600 font-medium">
+                Live tracking
+              </span>
+            )}
+          </div>
 
-          <div className="space-y-2">
-            {orders.slice(0, 4).map((o) => (
-              <div
-                key={o.id}
-                className="flex items-center justify-between text-xs border-b border-slate-100 pb-1.5"
-              >
-                <div>
-                  <span className="font-medium text-slate-700">
-                    Order #{o.id}
-                  </span>
-                  <span className="text-slate-400 ml-1">
-                    ({o.restaurant_id})
-                  </span>
+          {orderNotice && (
+            <div className="mb-2.5 rounded-lg bg-emerald-50 border border-emerald-200 px-3 py-2 text-xs text-emerald-700">
+              {orderNotice}
+            </div>
+          )}
+
+          {orderError && (
+            <div className="mb-2.5 rounded-lg bg-red-50 border border-red-200 px-3 py-2 text-xs text-red-700">
+              {orderError}
+            </div>
+          )}
+
+          <div className="space-y-3">
+            {orders.slice(0, 5).map((o) => {
+              const isTerminal = TERMINAL_STATUSES.has(o.status);
+              const stepIdx = ORDER_STEPS.indexOf(o.status);
+              const badgeStyle =
+                STATUS_BADGE_STYLES[o.status] ||
+                "bg-slate-100 text-slate-700 border-slate-200";
+
+              return (
+                <div
+                  key={o.id}
+                  className="rounded-xl border border-slate-100 bg-slate-50/70 p-3 text-xs space-y-2"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <span className="font-semibold text-slate-800">
+                        Order #{o.id}
+                      </span>
+                      <span className="block text-[11px] text-slate-500 truncate">
+                        {o.restaurant_name || o.restaurant_id}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <span
+                        className={`inline-block px-2 py-0.5 rounded-full border font-medium ${badgeStyle}`}
+                      >
+                        {o.status.replaceAll("_", " ")}
+                      </span>
+                      <span className="font-semibold text-slate-700">
+                        {formatAmount(o.total_amount)}
+                      </span>
+                    </div>
+                  </div>
+
+                  {o.status !== "CANCELLED" && (
+                    <div className="grid grid-cols-5 gap-1 pt-0.5" aria-label="Order progress">
+                      {ORDER_STEPS.map((step, idx) => (
+                        <div key={step} className="flex flex-col items-center gap-1">
+                          <div
+                            className={`h-1.5 w-full rounded-full ${
+                              stepIdx >= idx ? "bg-orange-500" : "bg-slate-200"
+                            }`}
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {!isTerminal && (
+                    <div className="flex justify-end pt-1">
+                      <button
+                        type="button"
+                        disabled={cancellingId === o.id}
+                        onClick={() => handleCancelOrder(o.id)}
+                        className="text-[11px] px-2.5 py-1 rounded-lg border border-red-200 bg-white text-red-600 hover:bg-red-50 disabled:opacity-50 transition"
+                      >
+                        {cancellingId === o.id ? "Cancelling..." : "Cancel Order"}
+                      </button>
+                    </div>
+                  )}
                 </div>
-
-                <div className="text-right">
-                  <span className="inline-block px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-medium">
-                    {o.status}
-                  </span>
-
-                  <span className="ml-2 text-slate-600">
-                    {formatAmount(o.total_amount)}
-                  </span>
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}
